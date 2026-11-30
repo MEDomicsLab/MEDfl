@@ -283,7 +283,7 @@ FlowerClient(server_address="SERVER_IP:8080",
              holdout_path="data/site_holdout.csv").start()
 ```
 
-**Optimized threshold.** With `threshold_source="optimized"`, clients also send score histograms of their whole learning set (train + validation + test). The server selects the threshold on these pooled histograms (Youden's J or the lowest threshold reaching a target sensitivity), then reports holdout metrics at that threshold. The holdout data is **never** used to choose the threshold, so holdout results remain an unbiased estimate.
+**Optimized threshold.** With `threshold_source="optimized"`, clients also send score histograms of their whole learning set (train + validation + test). The server selects the threshold on these pooled histograms (Youden's J, or the highest threshold that still reaches a target sensitivity), then reports holdout metrics at that threshold. The holdout data is **never** used to choose the threshold, so holdout results remain an unbiased estimate.
 
 Holdout testing works for both the PyTorch and the XGBoost real-world backends (binary classification).
 

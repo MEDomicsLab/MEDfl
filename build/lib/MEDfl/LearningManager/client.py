@@ -6,10 +6,12 @@ import flwr as fl
 from opacus import PrivacyEngine
 from torch.utils.data import DataLoader
 
+from .dp import ACCOUNTANT, DPConfig
 from .model import Model
 from .utils import params
 import torch
 import numpy as np
+from typing import Optional
 
 
 # ---------------------------------------------------------------------------
@@ -47,8 +49,12 @@ class FlowerClient(fl.client.NumPyClient):
         trainloader: DataLoader,
         valloader: DataLoader,
         diff_priv: bool = params["diff_privacy"],
+        dp_config: Optional[DPConfig] = None,
+        local_epochs: Optional[int] = None,
     ):
         self.cid = cid
+        # number of local training epochs per round; None = train_epochs of params.yaml
+        self.local_epochs = int(local_epochs) if local_epochs is not None else int(params["train_epochs"])
         self.local_model = local_model
         self.trainloader = trainloader
         self.valloader = valloader
@@ -57,20 +63,34 @@ class FlowerClient(fl.client.NumPyClient):
         self.device = torch.device("cpu")
         self.local_model.model.to(self.device)
 
-        self.privacy_engine = PrivacyEngine(secure_mode=False)
         self.diff_priv = diff_priv
+        # set by the server (noise calibrated for the whole training); None = the settings of params.yaml
+        self.dp_config = dp_config if dp_config is not None and dp_config.noise_multiplier is not None else None
+        self.privacy_engine = (
+            PrivacyEngine(accountant=ACCOUNTANT, secure_mode=False) if self.dp_config else PrivacyEngine(secure_mode=False)
+        )
         self.epsilons = []
         self.accuracies = []
         self.losses = []
         self.train_round_losses = []
         self.train_round_metrics = []
 
-        if self.diff_priv:
+        if self.diff_priv and self.dp_config:
+            model, optimizer, self.trainloader = self.privacy_engine.make_private(
+                module=self.local_model.model.train(),
+                optimizer=self.local_model.optimizer,
+                data_loader=self.trainloader,
+                noise_multiplier=float(self.dp_config.noise_multiplier),
+                max_grad_norm=float(self.dp_config.max_grad_norm),
+            )
+            setattr(self.local_model, "model", model)
+            setattr(self.local_model, "optimizer", optimizer)
+        elif self.diff_priv:
             model, optimizer, self.trainloader = self.privacy_engine.make_private_with_epsilon(
                 module=self.local_model.model.train(),
                 optimizer=self.local_model.optimizer,
                 data_loader=self.trainloader,
-                epochs=params["train_epochs"],
+                epochs=self.local_epochs,
                 target_epsilon=float(params["EPSILON"]),
                 target_delta=float(params["DELTA"]),
                 max_grad_norm=params["MAX_GRAD_NORM"],
@@ -92,6 +112,8 @@ class FlowerClient(fl.client.NumPyClient):
             raise TypeError("valloader argument must be a torch.utils.data.dataloader")
         if not isinstance(self.diff_priv, bool):
             raise TypeError("diff_priv argument must be a bool")
+        if self.local_epochs <= 0:
+            raise ValueError("local_epochs argument must be greater than 0")
 
     # ------------------------------------------------------------------
     def get_parameters(self, config):
@@ -106,13 +128,14 @@ class FlowerClient(fl.client.NumPyClient):
 
         epoch_losses, epoch_metrics = [], []
 
-        for ep in range(params["train_epochs"]):
+        for ep in range(self.local_epochs):
             epsilon, tr_loss, tr_metric = self.local_model.train(
                 self.trainloader,
                 epoch=ep,
                 device=self.device,
                 privacy_engine=self.privacy_engine,
                 diff_priv=self.diff_priv,
+                delta=self.dp_config.delta if self.dp_config else None,
             )
             self.epsilons.append(epsilon)
             epoch_losses.append(tr_loss)
