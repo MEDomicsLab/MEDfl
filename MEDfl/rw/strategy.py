@@ -38,36 +38,46 @@ def aggregate_eval_metrics(results):
 # ===================================================
 class Strategy:
     """
-    Flower Strategy wrapper:
-      - Dynamic hyperparameters via on_fit_config_fn
-      - Custom metric aggregation
-      - Per-client & aggregated metric logging
-      - Synchronous get_properties() inspection in configure_fit()
-      - Saving global parameters every saveOnRounds to savingPath
+    Flower strategy wrapper for MEDfl real-world pipelines.
 
-      Extended:
-      - split_mode:
-          * "global": use global val_fraction/test_fraction for all clients
-          * "per_client": use client_fractions[hostname] if present
-      - client_fractions:
-          {
-            "HOSTNAME_1": {
-               "val_fraction": float (optional),
-               "test_fraction": float (optional),
-               "test_ids": [..] or "id1,id2" (optional)
-            },
-            ...
-          }
-      - In per_client mode:
-          * if test_ids is present for a client:
-                -> send test_ids
-                -> do NOT use that client's test_fraction
-          * otherwise:
-                -> use that client's val_fraction/test_fraction if provided,
-                   else fall back to global val_fraction/test_fraction
-      - client id in this mapping = hostname from client.get_properties()
-      - id_col:
-          * column name used on clients to match test_ids (default "id")
+    It wraps any strategy of ``flwr.server.strategy`` (selected by ``name``) and adds:
+
+    - the experiment configuration (schema, splits, hyperparameters) pushed to the
+      clients at every round;
+    - custom metric aggregation, and per-client and aggregated metric logging;
+    - inspection of the client properties before each training round;
+    - checkpoints of the global parameters every ``saveOnRounds`` rounds;
+    - final-round federated SHAP and federated holdout test.
+
+    Parameters
+    ----------
+    name : str
+        Name of a Flower strategy class, e.g. ``"FedAvg"``, ``"FedAdam"``, ``"FedProx"``.
+    features : str
+        Comma-separated feature columns enforced on every client. Empty: all columns
+        except the target.
+    target : str
+        Target column. Empty: the last column of each client CSV.
+    val_fraction, test_fraction : float
+        Default validation and test fractions on each client.
+    split_mode : str
+        ``"global"``: every client uses ``val_fraction`` / ``test_fraction``.
+        ``"per_client"``: a client listed in ``client_fractions`` uses its own settings.
+    client_fractions : dict, optional
+        Per-client split settings keyed by client name (hostname, or ``MEDFL_AGENT_ID``),
+        e.g. ``{"hospital-a": {"val_fraction": 0.1, "test_ids": [1, 2, 3]}}``. Allowed keys:
+        ``val_fraction``, ``test_fraction``, ``test_ids`` (list or ``"1,2,3"``). When
+        ``test_ids`` is given, that client's ``test_fraction`` is ignored.
+    id_col : str
+        Client column matched against ``test_ids``.
+    savingPath : str
+        Checkpoint directory. Empty: no checkpoint.
+    saveOnRounds : int
+        Save the global model every N rounds (and at the last round).
+    shap_config : SHAPConfig, optional
+        Final-round federated SHAP configuration.
+    holdout_config : HoldoutConfig, optional
+        Final-round federated holdout test configuration.
     """
 
     def __init__(

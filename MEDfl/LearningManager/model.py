@@ -76,7 +76,7 @@ class Model:
             new_state_dict[k] = torch.as_tensor(v, device=device, dtype=ref.dtype)
         self.model.load_state_dict(new_state_dict, strict=True)
 
-    def train(self, train_loader, epoch, device, privacy_engine, diff_priv=False) -> float:
+    def train(self, train_loader, epoch, device, privacy_engine, diff_priv=False, delta=None) -> float:
         self.model.train()
         epsilon = 0.0
         losses = []
@@ -150,7 +150,7 @@ class Model:
                 metrics.append(float(rmse))
 
             if diff_priv:
-                epsilon = float(privacy_engine.get_epsilon(float(params["DELTA"])))
+                epsilon = float(privacy_engine.get_epsilon(float(delta if delta is not None else params["DELTA"])))
 
             if (i + 1) % 10 == 0 and len(losses) > 0:
                 if self.task_type == "binary" and len(metrics) > 0:

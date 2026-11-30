@@ -11,6 +11,8 @@ import torch
 from torch.utils.data import ConcatDataset, DataLoader
 
 from .client import FlowerClient
+from .dp import DPConfig, calibrate_clients
+from .utils import params as default_params
 from .federated_dataset import FederatedDataset
 from .model import Model
 from .strategy import Strategy
@@ -74,6 +76,8 @@ class FlowerServer:
         shap_config: Optional[
         SHAPConfig
     ] = None,
+        dp_config: Optional[DPConfig] = None,
+        local_epochs: Optional[int] = None,
     ) -> None:
 
         self.device = torch.device("cpu")
@@ -85,6 +89,8 @@ class FlowerServer:
         self.fed_dataset = fed_dataset
         self.strategy = strategy
         self.client_resources = client_resources
+        # number of local training epochs per round; None = train_epochs of params.yaml
+        self.local_epochs = int(local_epochs) if local_epochs is not None else int(default_params["train_epochs"])
 
         self.shap_config = (
             shap_config
@@ -104,6 +110,20 @@ class FlowerServer:
         setattr(self.strategy.strategy_object, "evaluate_fn", self.evaluate)
 
         self.diff_priv = diff_privacy
+
+        # Differential privacy: the noise of each client is calibrated once for the whole training (all rounds).
+        # Without dp_config, the clients keep the settings of params.yaml.
+        self.dp_clients = {}
+        self.dp_report = None
+        if self.diff_priv and dp_config is not None:
+            calibration = calibrate_clients(
+                dp_config,
+                num_batches={str(index): len(loader) for index, loader in enumerate(self.fed_dataset.trainloaders)},
+                local_epochs=self.local_epochs,
+                num_rounds=int(self.num_rounds),
+            )
+            self.dp_clients = calibration["clients"]
+            self.dp_report = calibration["report"]
 
         # tracking
         self.accuracies = []
@@ -460,6 +480,8 @@ class FlowerServer:
             raise TypeError("num_clients argument must be an int")
         if not isinstance(self.num_rounds, int):
             raise TypeError("num_rounds argument must be an int")
+        if self.local_epochs <= 0:
+            raise ValueError("local_epochs argument must be greater than 0")
         if not isinstance(self.diff_priv, bool):
             raise TypeError("diff_priv argument must be a bool")
 
@@ -478,7 +500,7 @@ class FlowerServer:
             valloader = self.fed_dataset.valloaders[int(cid)]
 
         client_model = copy.deepcopy(self.global_model)
-        client = FlowerClient(cid, client_model, trainloader, valloader, self.diff_priv)
+        client = FlowerClient(cid, client_model, trainloader, valloader, self.diff_priv, dp_config=self.dp_clients.get(str(cid)), local_epochs=self.local_epochs)
         self.flower_clients.append(client)
         return client
 

@@ -65,7 +65,7 @@ def aggregate_federated_shap(
     """
     Aggregate additive local SHAP statistics.
 
-    The global mean absolute SHAP is equivalent to calculating:
+    The global mean absolute SHAP is equivalent to calculating::
 
         sum of all |SHAP values| / number of all explained samples
     """

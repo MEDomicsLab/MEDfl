@@ -4,6 +4,7 @@ setup.py
 MEDfl/__init__.py
 MEDfl/LearningManager/__init__.py
 MEDfl/LearningManager/client.py
+MEDfl/LearningManager/dp.py
 MEDfl/LearningManager/dynamicModal.py
 MEDfl/LearningManager/federated_dataset.py
 MEDfl/LearningManager/flpipeline.py

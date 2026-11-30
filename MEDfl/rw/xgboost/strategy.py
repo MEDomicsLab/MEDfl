@@ -33,16 +33,19 @@ class XGBoostStrategy:
 
     This class follows the same high-level contract as the existing MEDfl
     Strategy wrapper:
+
         - it exposes create_strategy();
         - it stores the Flower strategy in self.strategy_object;
         - it can be passed directly into FederatedServer.
 
     First supported mode:
+
         - bagging-style federated XGBoost using Flower strategy hooks.
 
     Notes
     -----
     This implementation is conservative and non-invasive:
+
       - It does not modify the existing PyTorch FedAvg/FedAdam/FedYogi path.
       - It uses Flower Parameters containing serialized XGBoost boosters.
       - It saves XGBoost models as .ubj files instead of .npz files.
@@ -496,7 +499,7 @@ class XGBoostStrategy:
                     f"{new_tree_count} new trees."
                 )
 
-                new_local_boosters.append(new_trees_booster)
+                new_local_boosters.append((new_trees_booster, fit_res.num_examples))
 
             if not new_local_boosters:
                 print(
@@ -510,12 +513,32 @@ class XGBoostStrategy:
                 agg_parameters = booster_to_parameters(self.current_booster)
                 return agg_parameters, metrics
 
+            # Bagging adds the average of the clients' corrections, not their sum: every client starts from the
+            # same global model, so adding all their trees as they are applies the correction once per client
+            # (e.g. 9x with 9 clients) and the model overshoots and diverges.
+            total_examples = sum(max(int(num_examples or 0), 0) for _, num_examples in new_local_boosters)
+            scaled_boosters = []
+
+            for new_trees_booster, num_examples in new_local_boosters:
+                if total_examples > 0:
+                    weight = max(int(num_examples or 0), 0) / total_examples
+                else:
+                    weight = 1.0 / len(new_local_boosters)
+
+                scaled_booster = self._scale_leaf_values(new_trees_booster, weight)
+
+                if scaled_booster is None:
+                    print("[Server/XGBoost] Failed to weight the client trees.")
+                    return None, metrics
+
+                scaled_boosters.append(scaled_booster)
+
             boosters_to_combine = []
 
             if self.current_booster is not None:
                 boosters_to_combine.append(self.current_booster)
 
-            boosters_to_combine.extend(new_local_boosters)
+            boosters_to_combine.extend(scaled_boosters)
 
             combined_booster = self._combine_boosters_by_json(boosters_to_combine)
 
@@ -851,6 +874,39 @@ class XGBoostStrategy:
                 os.remove(tmp_path)
             except Exception:
                 pass
+
+    def _scale_leaf_values(
+        self,
+        booster: xgb.Booster,
+        factor: float,
+    ) -> Optional[xgb.Booster]:
+        """
+        Multiply every leaf value of the booster by factor, so its trees add factor x their prediction.
+        """
+        if factor == 1.0:
+            return booster
+
+        try:
+            raw_json = booster.save_raw(raw_format="json")
+            if isinstance(raw_json, bytes):
+                raw_json = raw_json.decode("utf-8")
+            model = json.loads(raw_json)
+
+            for tree in model["learner"]["gradient_booster"]["model"]["trees"]:
+                left_children = tree["left_children"]
+                # a leaf stores its value in split_conditions
+                tree["split_conditions"] = [
+                    value * factor if left_children[node] == -1 else value
+                    for node, value in enumerate(tree["split_conditions"])
+                ]
+                tree["base_weights"] = [weight * factor for weight in tree["base_weights"]]
+
+            scaled = xgb.Booster()
+            scaled.load_model(bytearray(json.dumps(model).encode("utf-8")))
+            return scaled
+        except Exception as exc:
+            print(f"[Server/XGBoost] Failed to scale the leaf values: {exc}")
+            return None
 
     def _combine_boosters_by_json(
         self,

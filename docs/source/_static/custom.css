@@ -1,8 +1,41 @@
-.logo img {
-    max-width: 100px !important;  /* Adjust the width as needed */
-    max-height: 100px !important; /* Adjust the height as needed */
-}
+/* MEDfl documentation tweaks on top of sphinx_rtd_theme */
 
 .wy-nav-content {
-    max-width: 1200px !important;
+    max-width: 1100px !important;
+}
+
+.wy-side-nav-search .wy-dropdown > a img.logo,
+.wy-side-nav-search > a img.logo {
+    max-width: 140px !important;
+    max-height: 140px !important;
+}
+
+/* Hero block on the landing page */
+.medfl-hero {
+    text-align: center;
+    margin: 0 0 1.5em 0;
+}
+.medfl-hero .tagline {
+    font-size: 1.25em;
+    color: #555;
+    margin-top: 0.4em;
+}
+
+/* Feature and comparison tables: readable, full width */
+.rst-content table.docutils {
+    width: 100%;
+}
+.rst-content table.docutils td,
+.rst-content table.docutils th {
+    white-space: normal !important;
+    vertical-align: top;
+}
+
+/* Slightly tighter admonitions */
+.rst-content .admonition {
+    border-radius: 4px;
+}
+
+html[data-theme="dark"] .medfl-hero .tagline {
+    color: #bbb;
 }
