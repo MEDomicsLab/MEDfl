@@ -60,8 +60,7 @@ class CustomPyTorchClassifier(BaseEstimator):
         self.model = nn.Sequential(
             nn.Linear(input_dim, self.hidden_dim),
             nn.ReLU(),
-            nn.Linear(self.hidden_dim, 1),
-            nn.Sigmoid()
+            nn.Linear(self.hidden_dim, 1)  # logits: BCEWithLogitsLoss applies the sigmoid
         )
 
         criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(self.pos_weight))
@@ -75,24 +74,42 @@ class CustomPyTorchClassifier(BaseEstimator):
             for inputs, labels in train_loader:
                 optimizer.zero_grad()
                 outputs = self.model(inputs)
-                loss = criterion(outputs.squeeze(), labels)
+                loss = criterion(outputs.view(-1), labels)
                 loss.backward()
                 optimizer.step()
         return self
 
-    def predict(self, X):
+    def predict_proba(self, X):
+        """Probabilities of the negative and positive classes, one row per sample."""
         if isinstance(X, torch.Tensor):
             X = X.numpy()
 
         self.model.eval()
         with torch.no_grad():
-            outputs = self.model(torch.from_numpy(X).float())
-            predictions = (outputs.squeeze() > self.th).float().numpy()
-        return predictions
+            positive = torch.sigmoid(self.model(torch.from_numpy(X).float())).view(-1).numpy()
+        return np.column_stack([1 - positive, positive])
+
+    def predict(self, X):
+        return (self.predict_proba(X)[:, 1] > self.th).astype('float32')
 
     def score(self, X, y):
         predictions = self.predict(X)
         return accuracy_score(y, predictions)
+
+
+def auc_scorer(estimator, X, y):
+    """AUC of the predicted probabilities."""
+    return roc_auc_score(y, estimator.predict_proba(X)[:, 1])
+
+
+GRID_SEARCH_SCORERS = {
+    'precision': make_scorer(precision_score),
+    'accuracy': make_scorer(accuracy_score),
+    'recall': make_scorer(recall_score),
+    'f1': make_scorer(f1_score),
+    'auc': auc_scorer,
+    'roc_auc': auc_scorer,
+}
 
 
 class ParamsOptimiser:
@@ -113,16 +130,9 @@ class ParamsOptimiser:
 
     def perform_grid_search(self, param_grid, scoring_metric='recall', cv=3, verbose=1):
         pytorch_model = CustomPyTorchClassifier()
-        scorer = make_scorer(recall_score, greater_is_better=True)
-
-        if scoring_metric == 'precision':
-            scorer = make_scorer(precision_score)
-        elif scoring_metric == 'accuracy':
-            scorer = make_scorer(accuracy_score)
-        elif scoring_metric == 'recall':
-            scorer = make_scorer(recall_score)
-        elif scoring_metric == 'f1':
-            scorer = make_scorer(f1_score)
+        scorer = GRID_SEARCH_SCORERS.get(str(scoring_metric).lower())
+        if scorer is None:
+            raise ValueError(f"Unsupported metric '{scoring_metric}': choose one of {', '.join(GRID_SEARCH_SCORERS)}")
 
         grid_search = GridSearchCV(pytorch_model, param_grid, scoring=scorer, cv=cv, refit=scoring_metric, verbose=verbose)
         grid_search.fit(self.X_train, self.y_train)
@@ -199,8 +209,8 @@ class ParamsOptimiser:
                                      num_layers=trial.suggest_int('num_layers', **params['num_layers']) ,
                                      layer_size=trial.suggest_int('hidden_size', **params['hidden_size']))
 
-            # Define the loss function and optimizer
-            criterion = nn.BCEWithLogitsLoss()
+            # Define the loss function (params['pos_weight']: weight of the positive samples) and optimizer
+            criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([float(params.get('pos_weight', 1))]))
             optimizer_name = trial.suggest_categorical('optimizer', params['optimizer'])
             learning_rate = trial.suggest_float('learning_rate', **params['learning_rate'])
             
@@ -219,7 +229,7 @@ class ParamsOptimiser:
                 for batch_X, batch_y in train_loader:
                     optimizer.zero_grad()
                     outputs = model(batch_X)
-                    loss = criterion(outputs.squeeze(), batch_y)
+                    loss = criterion(outputs.view(-1), batch_y)
                     loss.backward()
                     optimizer.step()
 
@@ -250,6 +260,7 @@ class ParamsOptimiser:
         study.optimize(objective, n_trials=params['n_trials'])
         
         self.study = study
+        self.optuna_params = params
 
         # Get the best hyperparameters
         best_params = study.best_params
@@ -273,7 +284,7 @@ class ParamsOptimiser:
         # Use the best hyperparameters to train the final model
         final_model = BinaryClassifier(input_size=self.X_train.shape[1], layer_size=best_params['hidden_size'] , num_layers=best_params['num_layers'])
         final_optimizer = self.get_optimizer(best_params['optimizer'], final_model.parameters(), best_params['learning_rate'])
-        final_criterion = nn.BCEWithLogitsLoss()
+        final_criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([float(self.optuna_params.get('pos_weight', 1))]))
 
         num_epochs = best_params['num_epochs']
         for epoch in range(num_epochs):
@@ -281,7 +292,7 @@ class ParamsOptimiser:
             for batch_X, batch_y in train_loader:
                 final_optimizer.zero_grad()
                 outputs = final_model(batch_X)
-                loss = final_criterion(outputs.squeeze(), batch_y)
+                loss = final_criterion(outputs.view(-1), batch_y)
                 loss.backward()
                 final_optimizer.step()
 
@@ -310,25 +321,6 @@ class ParamsOptimiser:
         else:
             raise ValueError(f"Unknown optimizer: {optimizer_name}")
 
-    def perform_grid_search(self, param_grid, scoring_metric='recall', cv=3, verbose=1):
-        pytorch_model = CustomPyTorchClassifier()
-        scorer = make_scorer(recall_score, greater_is_better=True)
-
-        if scoring_metric == 'precision':
-            scorer = make_scorer(precision_score)
-        elif scoring_metric == 'accuracy':
-            scorer = make_scorer(accuracy_score)
-        elif scoring_metric == 'recall':
-            scorer = make_scorer(recall_score)
-        elif scoring_metric == 'f1':
-            scorer = make_scorer(f1_score)
-
-        grid_search = GridSearchCV(pytorch_model, param_grid, scoring=scorer, cv=cv, refit=scoring_metric, verbose=verbose)
-        grid_search.fit(self.X_train, self.y_train)
-
-        self.grid_search_results = grid_search  # Save the grid search results
-
-        return grid_search
     
     
     def plot_param_importances(self):
@@ -362,7 +354,7 @@ class ParamsOptimiser:
 
         def objective(trial):
           
-            criterion = nn.BCEWithLogitsLoss()
+            criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([float(params.get('pos_weight', 1))]))
 
             optimizer_name = trial.suggest_categorical('optimizer', params['optimizer'])
             learning_rate = trial.suggest_float('learning_rate', **params['learning_rate'])

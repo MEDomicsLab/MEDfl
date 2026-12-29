@@ -75,7 +75,7 @@ class CustomPyTorchClassifier(BaseEstimator):
             for inputs, labels in train_loader:
                 optimizer.zero_grad()
                 outputs = self.model(inputs)
-                loss = criterion(outputs.squeeze(), labels)
+                loss = criterion(outputs.view(-1), labels)
                 loss.backward()
                 optimizer.step()
         return self
@@ -87,7 +87,7 @@ class CustomPyTorchClassifier(BaseEstimator):
         self.model.eval()
         with torch.no_grad():
             outputs = self.model(torch.from_numpy(X).float())
-            predictions = (outputs.squeeze() > self.th).float().numpy()
+            predictions = (outputs.view(-1) > self.th).float().numpy()
         return predictions
 
     def score(self, X, y):
@@ -219,7 +219,7 @@ class ParamsOptimiser:
                 for batch_X, batch_y in train_loader:
                     optimizer.zero_grad()
                     outputs = model(batch_X)
-                    loss = criterion(outputs.squeeze(), batch_y)
+                    loss = criterion(outputs.view(-1), batch_y)
                     loss.backward()
                     optimizer.step()
 
@@ -281,7 +281,7 @@ class ParamsOptimiser:
             for batch_X, batch_y in train_loader:
                 final_optimizer.zero_grad()
                 outputs = final_model(batch_X)
-                loss = final_criterion(outputs.squeeze(), batch_y)
+                loss = final_criterion(outputs.view(-1), batch_y)
                 loss.backward()
                 final_optimizer.step()
 

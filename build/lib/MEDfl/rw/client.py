@@ -10,7 +10,7 @@ import torch.optim as optim
 from torch.utils.data import TensorDataset, DataLoader
 from sklearn.metrics import accuracy_score, roc_auc_score
 from sklearn.model_selection import train_test_split
-from MEDfl.rw.model import Net  # votre définition de modèle
+from MEDfl.rw.model import Net, build_net, parse_json_setting, FeaturePreprocessor, TRANSFER_CAPABILITIES
 from MEDfl.LearningManager.shap import LocalPyTorchSHAPExplainer
 from MEDfl.rw.holdout import run_local_holdout
 from MEDfl.rw.identity import client_name
@@ -140,6 +140,10 @@ class FlowerClient(fl.client.NumPyClient):
         self._initialized = False
         self._dp_attached = False  # to avoid wrapping twice
 
+        # transfer learning from a simulation model (sent by the server, see MEDfl.rw.model)
+        self._architecture = None
+        self._preprocessor = None
+
     # ---------- helpers
 
     def _mk_loader(self, X, y, batch_size, shuffle):
@@ -198,8 +202,20 @@ class FlowerClient(fl.client.NumPyClient):
         if (not self.id_col) and config.get("id_col"):
             self.id_col = str(config.get("id_col"))
 
+        # ---------- transfer learning: architecture and preprocessing of the pretrained simulation model
+        self._architecture = parse_json_setting(config, "model_architecture_json")
+        preprocessing = parse_json_setting(config, "preprocessing_json")
+        self._preprocessor = FeaturePreprocessor(preprocessing) if preprocessing else None
+
         # ---------- extract arrays with the enforced schema
-        X_all = self._df[feat_cols].values
+        if self._preprocessor is not None:
+            # the pretrained model's features, in its order, filled and standardized like the simulation
+            feat_cols = list(self._preprocessor.features)
+            X_all = self._preprocessor.transform_frame(self._df)
+            print(f"[Client] Transfer learning: {len(feat_cols)} features standardized with the simulation scaler, "
+                  f"architecture {self._architecture}")
+        else:
+            X_all = self._df[feat_cols].values
         y_all = self._df[target_col].values
 
         # Keep tensors for global metrics logging (same behavior as before)
@@ -279,7 +295,7 @@ class FlowerClient(fl.client.NumPyClient):
 
         # ---------- model/optimizer
         input_dim = X_all.shape[1]
-        self.model = Net(input_dim)
+        self.model = build_net(input_dim, self._architecture)
         self.optimizer = optim.SGD(self.model.parameters(), lr=0.01)
 
         # ---------- attach DP (same behavior as before; only wraps the train loader)
@@ -493,7 +509,7 @@ class FlowerClient(fl.client.NumPyClient):
             for X_batch, y_batch in self.train_loader:
                 self.optimizer.zero_grad()
                 outputs = self.model(X_batch)
-                loss = self.criterion(outputs.squeeze(), y_batch)
+                loss = self.criterion(outputs.view(-1), y_batch)
                 loss.backward()
                 self.optimizer.step()
                 total_loss += loss.item() * X_batch.size(0)
@@ -501,7 +517,7 @@ class FlowerClient(fl.client.NumPyClient):
         avg_loss = total_loss / (len(self.train_loader.dataset) * local_epochs)
 
         with torch.no_grad():
-            logits = self.model(self.X_tensor).squeeze()
+            logits = self.model(self.X_tensor).view(-1)
             probs = torch.sigmoid(logits).cpu().numpy()
             y_true = self.y_tensor.cpu().numpy()
         binary_preds = (probs >= 0.5).astype(int)
@@ -539,9 +555,9 @@ class FlowerClient(fl.client.NumPyClient):
         with torch.no_grad():
             for X_batch, y_batch in self.test_loader:
                 outputs = self.model(X_batch)
-                loss = self.criterion(outputs.squeeze(), y_batch)
+                loss = self.criterion(outputs.view(-1), y_batch)
                 total_loss += loss.item() * X_batch.size(0)
-                probs = torch.sigmoid(outputs.squeeze()).cpu().numpy()
+                probs = torch.sigmoid(outputs.view(-1)).cpu().numpy()
                 all_probs.extend(probs.tolist())
                 all_true.extend(y_batch.cpu().numpy().tolist())
 
@@ -616,9 +632,10 @@ class FlowerClient(fl.client.NumPyClient):
                     holdout_path=self.holdout_path,
                     features=self.effective_features,
                     target=self.effective_target,
-                    predict=self._predict_probabilities,
+                    predict=self._predict_holdout,
                     client_id=client_name(),
-                    drop_missing_features=True,
+                    # with a pretrained simulation model, missing values are filled like in the simulation
+                    drop_missing_features=self._preprocessor is None,
                     validation=self._learning_set_predictions,
                 )
             )
@@ -633,6 +650,12 @@ class FlowerClient(fl.client.NumPyClient):
         with torch.no_grad():
             logits = self.model(torch.tensor(X, dtype=torch.float32))
             return torch.sigmoid(logits.reshape(-1)).cpu().numpy()
+
+    def _predict_holdout(self, X):
+        """Probabilities for raw holdout features (preprocessed like the training data first)."""
+        if self._preprocessor is not None:
+            X = self._preprocessor.transform_array(X)
+        return self._predict_probabilities(X)
 
     def _learning_set_predictions(self):
         """
@@ -697,6 +720,8 @@ class FlowerClient(fl.client.NumPyClient):
             "total_memory_gb": total_mem_gb,
             "gpu_driver_present": str(driver_present),
             "gpu_count": gpu_count,
+            # lets the server check that this client can use a pretrained simulation model
+            "capabilities": TRANSFER_CAPABILITIES,
         }
 
     def start(self):

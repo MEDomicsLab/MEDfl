@@ -8,7 +8,12 @@ from flwr.common import GetPropertiesIns, EvaluateIns
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 import time
-from MEDfl.rw.model import Net
+from MEDfl.rw.model import Net, build_net, TRANSFER_CAPABILITIES
+
+
+class IncompatibleClientError(RuntimeError):
+    """A client cannot run the requested training (e.g. its MEDfl is too old for a pretrained simulation model)."""
+
 import torch
 from MEDfl.LearningManager.shap import (
     SHAPConfig,
@@ -38,36 +43,52 @@ def aggregate_eval_metrics(results):
 # ===================================================
 class Strategy:
     """
-    Flower Strategy wrapper:
-      - Dynamic hyperparameters via on_fit_config_fn
-      - Custom metric aggregation
-      - Per-client & aggregated metric logging
-      - Synchronous get_properties() inspection in configure_fit()
-      - Saving global parameters every saveOnRounds to savingPath
+    Flower strategy wrapper for MEDfl real-world pipelines.
 
-      Extended:
-      - split_mode:
-          * "global": use global val_fraction/test_fraction for all clients
-          * "per_client": use client_fractions[hostname] if present
-      - client_fractions:
-          {
-            "HOSTNAME_1": {
-               "val_fraction": float (optional),
-               "test_fraction": float (optional),
-               "test_ids": [..] or "id1,id2" (optional)
-            },
-            ...
-          }
-      - In per_client mode:
-          * if test_ids is present for a client:
-                -> send test_ids
-                -> do NOT use that client's test_fraction
-          * otherwise:
-                -> use that client's val_fraction/test_fraction if provided,
-                   else fall back to global val_fraction/test_fraction
-      - client id in this mapping = hostname from client.get_properties()
-      - id_col:
-          * column name used on clients to match test_ids (default "id")
+    It wraps any strategy of ``flwr.server.strategy`` (selected by ``name``) and adds:
+
+    - the experiment configuration (schema, splits, hyperparameters) pushed to the
+      clients at every round;
+    - custom metric aggregation, and per-client and aggregated metric logging;
+    - inspection of the client properties before each training round;
+    - checkpoints of the global parameters every ``saveOnRounds`` rounds;
+    - final-round federated SHAP and federated holdout test.
+
+    Parameters
+    ----------
+    name : str
+        Name of a Flower strategy class, e.g. ``"FedAvg"``, ``"FedAdam"``, ``"FedProx"``.
+    features : str
+        Comma-separated feature columns enforced on every client. Empty: all columns
+        except the target.
+    target : str
+        Target column. Empty: the last column of each client CSV.
+    val_fraction, test_fraction : float
+        Default validation and test fractions on each client.
+    split_mode : str
+        ``"global"``: every client uses ``val_fraction`` / ``test_fraction``.
+        ``"per_client"``: a client listed in ``client_fractions`` uses its own settings.
+    client_fractions : dict, optional
+        Per-client split settings keyed by client name (hostname, or ``MEDFL_AGENT_ID``),
+        e.g. ``{"hospital-a": {"val_fraction": 0.1, "test_ids": [1, 2, 3]}}``. Allowed keys:
+        ``val_fraction``, ``test_fraction``, ``test_ids`` (list or ``"1,2,3"``). When
+        ``test_ids`` is given, that client's ``test_fraction`` is ignored.
+    id_col : str
+        Client column matched against ``test_ids``.
+    savingPath : str
+        Checkpoint directory. Empty: no checkpoint.
+    saveOnRounds : int
+        Save the global model every N rounds (and at the last round).
+    shap_config : SHAPConfig, optional
+        Final-round federated SHAP configuration.
+    holdout_config : HoldoutConfig, optional
+        Final-round federated holdout test configuration.
+    model_architecture : dict, optional
+        Architecture of the clients' Net (``hidden_dims``, ``batchnorm``, ``activation``, ``dropout``),
+        e.g. the one of a pretrained simulation model. Default: MEDfl's default Net.
+    preprocessing : dict, optional
+        Preprocessing of a pretrained simulation model (``features``, ``fill_values``, ``mean``, ``scale``):
+        the clients fill and standardize their features with it. Default: the client data is used as is.
     """
 
     def __init__(
@@ -102,6 +123,9 @@ class Strategy:
         shap_config=None,
         # Optional post-training federated holdout test configuration
         holdout_config=None,
+        # Optional transfer learning from a simulation model (see MEDfl.rw.model)
+        model_architecture=None,
+        preprocessing=None,
     ):
         self.name = name
         self.fraction_fit = fraction_fit
@@ -157,7 +181,19 @@ class Strategy:
             )
         }
 
+        self.model_architecture = model_architecture or None
+        self.preprocessing = preprocessing or None
+
         self.strategy_object = None
+
+    def _transfer_config(self):
+        """Architecture / preprocessing settings for the clients (JSON strings: Flower configs carry scalars)."""
+        cfg = {}
+        if self.model_architecture:
+            cfg["model_architecture_json"] = json.dumps(self.model_architecture)
+        if self.preprocessing:
+            cfg["preprocessing_json"] = json.dumps(self.preprocessing)
+        return cfg
 
     def create_strategy(self):
         # 1) Pick the Flower Strategy class
@@ -176,6 +212,7 @@ class Strategy:
                 "test_fraction":  float(self._test_fraction),
                 # NEW: always send id_col so clients know which column to use for test_ids
                 "id_col":         self.id_col,
+                **self._transfer_config(),
             }
 
         def evaluate_config_fn(server_round):
@@ -197,6 +234,7 @@ class Strategy:
                     self.shap_config.enabled
                     and is_final_round
                 ),
+                **self._transfer_config(),
             }
 
             if self.holdout_config.enabled and is_final_round:
@@ -265,7 +303,7 @@ class Strategy:
                     "Provide Strategy(..., features='col1,col2,...') or pass initial_parameters."
                 )
             input_dim = len(feat_cols)
-            _model = Net(input_dim)
+            _model = build_net(input_dim, self.model_architecture)
             _arrays = [t.detach().cpu().numpy() for t in _model.state_dict().values()]
             params["initial_parameters"] = fl.common.ndarrays_to_parameters(_arrays)
 
@@ -529,6 +567,15 @@ class Strategy:
                     props = client.get_properties(ins=ins, timeout=10.0, group_id=0)
                     print(f"\n📋 [Round {server_round}] Client {client.cid} Properties: {props.properties}")
                     hostname = props.properties.get("hostname", None)
+                    # a client with an older MEDfl ignores the architecture/preprocessing and cannot train
+                    # the pretrained model: stop with a clear message instead of a weight shape error
+                    client_capabilities = set(str(props.properties.get("capabilities", "")).split(","))
+                    if self._transfer_config() and not set(TRANSFER_CAPABILITIES.split(",")) <= client_capabilities:
+                        raise IncompatibleClientError(
+                            f"Client '{hostname or client.cid}' runs a MEDfl version that cannot use a pretrained "
+                            f"simulation model. Update MEDfl on this client.")
+                except IncompatibleClientError:
+                    raise
                 except Exception as e:
                     print(f"⚠️ Failed to get properties from {client.cid}: {e}")
 

@@ -8,7 +8,12 @@ from flwr.common import GetPropertiesIns, EvaluateIns
 from flwr.server.client_manager import ClientManager
 from flwr.server.client_proxy import ClientProxy
 import time
-from MEDfl.rw.model import Net
+from MEDfl.rw.model import Net, build_net, TRANSFER_CAPABILITIES
+
+
+class IncompatibleClientError(RuntimeError):
+    """A client cannot run the requested training (e.g. its MEDfl is too old for a pretrained simulation model)."""
+
 import torch
 from MEDfl.LearningManager.shap import (
     SHAPConfig,
@@ -78,6 +83,14 @@ class Strategy:
         Final-round federated SHAP configuration.
     holdout_config : HoldoutConfig, optional
         Final-round federated holdout test configuration.
+    model_architecture : dict, optional
+        Architecture of the clients' Net (``hidden_dims``, ``batchnorm``, ``activation``, ``dropout``),
+        e.g. the one of a pretrained simulation model. Default: MEDfl's default Net.
+    preprocessing : dict, optional
+        Preprocessing of a pretrained simulation model (``features``, ``fill_values``, ``mean``, ``scale``):
+        the clients fill and standardize their features with it. Default: the client data is used as is.
+    pos_weight : float
+        Weight of the positive samples in the loss of the clients (training and evaluation). Default 1: no weighting.
     """
 
     def __init__(
@@ -112,6 +125,11 @@ class Strategy:
         shap_config=None,
         # Optional post-training federated holdout test configuration
         holdout_config=None,
+        # Optional transfer learning from a simulation model (see MEDfl.rw.model)
+        model_architecture=None,
+        preprocessing=None,
+        # Weight of the positive samples in the clients' loss
+        pos_weight=1.0,
     ):
         self.name = name
         self.fraction_fit = fraction_fit
@@ -130,6 +148,9 @@ class Strategy:
         self.threshold = threshold
         self.learning_rate = learning_rate
         self.optimizer_name = optimizer_name
+        self.pos_weight = float(pos_weight)
+        if not 0 < self.pos_weight < float("inf"):
+            raise ValueError(f"pos_weight must be greater than 0 (got {pos_weight})")
         self.savingPath = savingPath
         self.saveOnRounds = saveOnRounds
         self.total_rounds = total_rounds
@@ -167,7 +188,19 @@ class Strategy:
             )
         }
 
+        self.model_architecture = model_architecture or None
+        self.preprocessing = preprocessing or None
+
         self.strategy_object = None
+
+    def _transfer_config(self):
+        """Architecture / preprocessing settings for the clients (JSON strings: Flower configs carry scalars)."""
+        cfg = {}
+        if self.model_architecture:
+            cfg["model_architecture_json"] = json.dumps(self.model_architecture)
+        if self.preprocessing:
+            cfg["preprocessing_json"] = json.dumps(self.preprocessing)
+        return cfg
 
     def create_strategy(self):
         # 1) Pick the Flower Strategy class
@@ -180,12 +213,14 @@ class Strategy:
                 "threshold":      self.threshold,
                 "learning_rate":  self.learning_rate,
                 "optimizer":      self.optimizer_name,
+                "pos_weight":     self.pos_weight,
                 "features":       self._features,
                 "target":         self._target,
                 "val_fraction":   float(self._val_fraction),
                 "test_fraction":  float(self._test_fraction),
                 # NEW: always send id_col so clients know which column to use for test_ids
                 "id_col":         self.id_col,
+                **self._transfer_config(),
             }
 
         def evaluate_config_fn(server_round):
@@ -203,10 +238,15 @@ class Strategy:
                 "val_fraction": float(self._val_fraction),
                 "test_fraction": float(self._test_fraction),
                 "id_col": self.id_col,
+                # a client can be initialized by an evaluation, before its first training
+                "learning_rate": self.learning_rate,
+                "optimizer": self.optimizer_name,
+                "pos_weight": self.pos_weight,
                 "shap_enabled": bool(
                     self.shap_config.enabled
                     and is_final_round
                 ),
+                **self._transfer_config(),
             }
 
             if self.holdout_config.enabled and is_final_round:
@@ -275,7 +315,7 @@ class Strategy:
                     "Provide Strategy(..., features='col1,col2,...') or pass initial_parameters."
                 )
             input_dim = len(feat_cols)
-            _model = Net(input_dim)
+            _model = build_net(input_dim, self.model_architecture)
             _arrays = [t.detach().cpu().numpy() for t in _model.state_dict().values()]
             params["initial_parameters"] = fl.common.ndarrays_to_parameters(_arrays)
 
@@ -539,6 +579,15 @@ class Strategy:
                     props = client.get_properties(ins=ins, timeout=10.0, group_id=0)
                     print(f"\n📋 [Round {server_round}] Client {client.cid} Properties: {props.properties}")
                     hostname = props.properties.get("hostname", None)
+                    # a client with an older MEDfl ignores the architecture/preprocessing and cannot train
+                    # the pretrained model: stop with a clear message instead of a weight shape error
+                    client_capabilities = set(str(props.properties.get("capabilities", "")).split(","))
+                    if self._transfer_config() and not set(TRANSFER_CAPABILITIES.split(",")) <= client_capabilities:
+                        raise IncompatibleClientError(
+                            f"Client '{hostname or client.cid}' runs a MEDfl version that cannot use a pretrained "
+                            f"simulation model. Update MEDfl on this client.")
+                except IncompatibleClientError:
+                    raise
                 except Exception as e:
                     print(f"⚠️ Failed to get properties from {client.cid}: {e}")
 

@@ -33,16 +33,19 @@ class XGBoostStrategy:
 
     This class follows the same high-level contract as the existing MEDfl
     Strategy wrapper:
+
         - it exposes create_strategy();
         - it stores the Flower strategy in self.strategy_object;
         - it can be passed directly into FederatedServer.
 
     First supported mode:
+
         - bagging-style federated XGBoost using Flower strategy hooks.
 
     Notes
     -----
     This implementation is conservative and non-invasive:
+
       - It does not modify the existing PyTorch FedAvg/FedAdam/FedYogi path.
       - It uses Flower Parameters containing serialized XGBoost boosters.
       - It saves XGBoost models as .ubj files instead of .npz files.
