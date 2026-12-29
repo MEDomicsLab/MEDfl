@@ -8,9 +8,12 @@ This file provides a Strategy factory that wraps any Flower server strategy
 - Per-client fit/eval history with round + num_examples (+ loss for eval)
 - Per-round server summary history (results/failures, cids, example stats)
 - Global-weights fingerprints after aggregation:
+
     * w_norm, delta_norm, cos_sim_prev, nan_or_inf
+
 - Uses Flower logging (NOT print) so logs show up reliably in simulation
 - Optional metrics aggregation functions to remove:
+
     "No fit_metrics_aggregation_fn provided" warning
 
 Usage (server side):

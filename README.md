@@ -1,437 +1,331 @@
-<div align="center">
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/medfl_logo.png" width="220" alt="MEDfl logo">
+</p>
 
-<img src="https://raw.githubusercontent.com/MEDomics-UdeS/MEDfl/main/medfl_logo.png" alt="MEDfl logo" width="220"/>
+<h1 align="center">MEDfl</h1>
 
-# MEDfl
+<p align="center"><strong>A Python package for federated learning in medical research.</strong></p>
 
-**A collaborative framework for privacy-preserving federated learning in medicine**
+<p align="center">
+  <a href="https://pypi.org/project/medfl/"><img src="https://img.shields.io/pypi/v/medfl" alt="PyPI version"></a>
+  <a href="https://pypi.org/project/medfl/"><img src="https://img.shields.io/pypi/dm/medfl" alt="PyPI downloads"></a>
+  <a href="#requirements"><img src="https://img.shields.io/badge/python-3.9%2B-blue" alt="Python 3.9 or later"></a>
+  <a href="https://github.com/MEDomicsLab/MEDfl/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="License: GPL v3"></a>
+</p>
 
-[![PyPI version](https://img.shields.io/pypi/v/MEDfl)](https://pypi.org/project/medfl/)
-[![Python Versions](https://img.shields.io/badge/python-3.9%2B-blue)](https://www.python.org/)
-[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
-[![Downloads](https://img.shields.io/pypi/dm/MEDfl)](https://pypi.org/project/medfl/)
-[![Contributors](https://img.shields.io/github/contributors/MEDomics-UdeS/MEDfl)](https://github.com/MEDomics-UdeS/MEDfl/graphs/contributors)
+<p>
+  <picture><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/book-open.svg" width="20" height="20" alt="" align="absmiddle"></picture>&nbsp;&nbsp;&nbsp;<a href="https://medfl.readthedocs.io/en/latest/">Documentation</a>
+</p>
 
-</div>
+<p>
+  <picture><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/package.svg" width="20" height="20" alt="" align="absmiddle"></picture>&nbsp;&nbsp;&nbsp;<a href="https://pypi.org/project/medfl/">PyPI&nbsp;package</a>
+</p>
 
----
+<p>
+  <picture><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/app-window.svg" width="20" height="20" alt="" align="absmiddle"></picture>&nbsp;&nbsp;&nbsp;<a href="https://github.com/MEDomicsLab/MEDfl-app">MEDfl&nbsp;desktop&nbsp;app</a>
+</p>
 
-## Table of Contents
+<!-- TODO: add links to the website and the paper when they are available. -->
 
-1. [Overview](#overview)
-2. [Key Features](#key-features)
-3. [Installation](#installation)
-4. [Modes of Operation](#modes-of-operation)
-5. [Quick Start — Real-World Federated Learning](#quick-start--real-world-federated-learning)
-6. [Federated XGBoost](#federated-xgboost)
-7. [Federated Explainability (SHAP)](#federated-explainability-shap)
-8. [Federated Holdout Testing & Threshold Optimization](#federated-holdout-testing--threshold-optimization)
-9. [Simulation Mode](#simulation-mode)
-10. [Package Structure](#package-structure)
-11. [Documentation](#documentation)
-12. [Testing](#testing)
-13. [Contributing](#contributing)
-14. [Acknowledgment](#acknowledgment)
-15. [Authors](#authors)
-16. [License](#license)
+## <a id="table-of-contents"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/list-tree.svg" width="28" height="28" alt="" align="absmiddle"> Table of Contents
 
----
+- [Introduction](#introduction)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Going further](#going-further)
+- [Documentation](#documentation)
+- [Getting help](#getting-help)
+- [Contributing](#contributing)
+- [Citation](#citation)
+- [Authors](#authors)
+- [License](#license)
 
-## Overview
+## <a id="introduction"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/compass.svg" width="28" height="28" alt="" align="absmiddle"> Introduction
 
-**MEDfl** is an open-source Python framework for **Federated Learning (FL)** in the **medical and healthcare domain**. It lets several institutions (hospitals, research centers, clinics) train a shared model **without ever moving patient data off-site**: only model updates and aggregate statistics leave each site.
+Medical data is spread across many hospitals and research centres, and privacy laws, ethics rules and institutional policies usually keep it there. **Federated learning** brings the model to the data instead of the data to the model: each site trains the model on its own data, and only model updates and summary numbers leave the site. The patient data never moves.
 
-MEDfl is built on top of [Flower](https://flower.ai) and supports both:
+MEDfl is an open-source Python package, built on [Flower](https://flower.ai), to run such studies from code. It has two modes:
 
-- **Simulation** of federated experiments on a single machine, for benchmarking and research; and
-- **Real-world deployment** across physically distributed client machines.
+| Mode | How it works | Use it for |
+| --- | --- | --- |
+| **Simulation** | All sites run on one computer. Networks, datasets, pipelines and results are stored in a database (SQLite by default). | Prototyping, benchmarks, methodological research |
+| **Real-world** | A central server and remote clients communicate over the network. Each client reads its own local CSV file. | Studies across several institutions |
 
-Beyond training, MEDfl covers the full clinical-ML workflow: **differential privacy**, **gradient-boosted trees (XGBoost)**, **federated SHAP explainability**, **federated holdout evaluation** with pooled ROC/AUC, and **decision-threshold optimization** — all computed without centralizing data.
+With MEDfl, you can:
 
----
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/workflow.svg" width="24" height="24" alt=""><br>
+      <b>Train federated models</b><br>
+      Neural networks (PyTorch) and gradient-boosted trees (XGBoost), with Flower strategies such as FedAvg, FedAdam, FedYogi and FedProx.
+    </td>
+    <td width="33%" valign="top">
+      <img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/flask-conical.svg" width="24" height="24" alt=""><br>
+      <b>Simulate</b><br>
+      Test an idea on your own computer and compare models and strategies before involving real sites.
+    </td>
+    <td width="33%" valign="top">
+      <img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/network.svg" width="24" height="24" alt=""><br>
+      <b>Deploy on real sites</b><br>
+      The server sends the experiment settings to the clients. Each site runs a short client script, and its data stays local.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/sliders-horizontal.svg" width="24" height="24" alt=""><br>
+      <b>Tune and transfer</b><br>
+      Optimize hyperparameters with grid search or Optuna, and start federated training from a pretrained model.
+    </td>
+    <td width="33%" valign="top">
+      <img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/shield-check.svg" width="24" height="24" alt=""><br>
+      <b>Protect privacy</b><br>
+      Train neural networks with differential privacy (DP-SGD, with Opacus).
+    </td>
+    <td width="33%" valign="top">
+      <img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/chart-line.svg" width="24" height="24" alt=""><br>
+      <b>Explain and evaluate</b><br>
+      Federated SHAP, threshold optimization, and holdout tests with pooled metrics and a pooled ROC curve.
+    </td>
+  </tr>
+</table>
 
-## Key Features
+> [!TIP]
+> Prefer not to write code? The [MEDfl app](https://github.com/MEDomicsLab/MEDfl-app) puts this package behind a graphical interface.
 
-| Area | Capability |
-| --- | --- |
-| 🧩 **Two operation modes** | Local **simulation** (Flower simulation engine) and **real-world** distributed deployment (Flower server/clients). |
-| 🧠 **Neural networks** | Configurable MLP (`Net`) with binary, multiclass, multilabel and regression heads; `DynamicModel` factory in simulation mode (binary/multiclass classifiers, linear & logistic regressors, CNN, RNN, LSTM, autoencoder). |
-| 🌲 **Federated XGBoost** | Bagging-based federated XGBoost for binary classification, multiclass classification and regression, in both modes. |
-| 🔁 **Aggregation strategies** | Any Flower strategy by name (`FedAvg`, `FedAdam`, `FedYogi`, `FedProx`, …) plus `FedXgbBagging` for trees. |
-| 🔒 **Differential privacy** | Client-side DP-SGD via [Opacus](https://opacus.ai) (`DPConfig`: noise multiplier, gradient clipping, secure RNG). |
-| 🔍 **Federated SHAP** | Each client computes local SHAP values (Gradient, Deep or Tree explainer); the server aggregates only summary statistics into global feature importance. |
-| 🧪 **Federated holdout testing** | Final global model is tested on every client's private holdout file; the server reconstructs **exact pooled** confusion-matrix metrics and a pooled ROC curve/AUC. |
-| 🎯 **Threshold optimization** | Optimized decision threshold (Youden's J or target sensitivity) chosen on pooled learning-set score histograms, then validated on the holdout. |
-| ✂️ **Flexible data splits** | Global or per-client validation/test fractions, or explicit test IDs per client. |
-| 🗄️ **Experiment management** | Simulation-mode networks, nodes, datasets, setups, pipelines and results stored in a relational database (SQLite / MySQL). |
-| ⚙️ **Hyperparameter optimization** | Grid search and [Optuna](https://optuna.org)-based (including federated) hyperparameter tuning. |
-| 📊 **Visualization** | Accuracy/loss curves, global and per-node confusion matrices, classification reports. |
-| 💾 **Checkpointing** | Global model saved every *N* rounds (`.npz` for neural networks, `.ubj` for XGBoost). |
+## <a id="installation"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/package-open.svg" width="28" height="28" alt="" align="absmiddle"> Installation
 
----
-
-## Installation
-
-MEDfl requires **Python 3.9 or later**.
-
-**From PyPI**
+### <a id="from-pypi"></a> From PyPI (recommended)
 
 ```bash
 pip install medfl
 ```
 
-**From source (development version)**
+In a real-world study, install MEDfl on the server and on every client computer, ideally with the same version everywhere.
+
+### <a id="requirements"></a> Requirements
+
+- Python 3.9 or later. We recommend a virtual environment.
+- The dependencies, including Flower, PyTorch, Opacus, XGBoost and SHAP, are installed automatically. See [requirements.txt](https://github.com/MEDomicsLab/MEDfl/blob/main/requirements.txt) for the versions.
+
+### <a id="from-source"></a> From source
+
+<details>
+<summary>Install the development version and run the tests</summary>
 
 ```bash
-git clone https://github.com/MEDomics-UdeS/MEDfl.git
+git clone https://github.com/MEDomicsLab/MEDfl.git
 cd MEDfl
+python -m venv fl-env
+source fl-env/bin/activate      # Windows: fl-env\Scripts\activate
 pip install -e .
+
+pip install pytest
+pytest tests/
 ```
 
-Main dependencies: `flwr[simulation]`, `torch`, `opacus`, `xgboost`, `shap`, `scikit-learn`, `pandas`, `optuna`, `SQLAlchemy`. See [requirements.txt](requirements.txt) for exact versions.
+</details>
 
----
+## <a id="quick-start"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/flask-conical.svg" width="28" height="28" alt="" align="absmiddle"> Quick start
 
-## Modes of Operation
+This example runs a real-world experiment with one server and two clients, all on your computer. It uses synthetic data.
 
-| Mode | Package | Description | Typical use case |
-| --- | --- | --- | --- |
-| **Simulation** | `MEDfl.NetManager`, `MEDfl.LearningManager` | All clients run locally in a controlled environment; data partitions and experiments are tracked in a database. | Benchmarking, prototyping, methodological research. |
-| **Real-world** | `MEDfl.rw` | A central server and remote clients communicate over the network; each client reads its own local CSV. | Multi-institution collaborations, production deployments. |
-
----
-
-## Quick Start — Real-World Federated Learning
-
-In real-world mode, **the server owns the experiment configuration** (features, target, splits, rounds, hyperparameters) and pushes it to the clients. Clients only need to point to their local CSV file.
-
-### 1. Server
+**1. Create the data of two sites.** Save as `make_data.py` and run `python make_data.py`:
 
 ```python
-from MEDfl.rw.server import FederatedServer
-from MEDfl.rw.strategy import Strategy
+import numpy as np
+import pandas as pd
 
-strategy = Strategy(
-    name="FedAvg",                   # any Flower strategy: FedAvg, FedAdam, FedYogi, FedProx, ...
-    fraction_fit=1.0,
-    min_fit_clients=2,
-    min_evaluate_clients=2,
-    min_available_clients=2,
-    local_epochs=3,
-    threshold=0.5,
-    features="age,bmi,glucose,blood_pressure",  # comma-separated input columns
-    target="label",
-    val_fraction=0.10,
-    test_fraction=0.10,
-    savingPath="./checkpoints",
-    saveOnRounds=5,
-)
-
-server = FederatedServer(
-    host="0.0.0.0",
-    port=8080,
-    num_rounds=10,
-    strategy=strategy,
-)
-server.start()
+for site in (1, 2):
+    rng = np.random.default_rng(site)
+    df = pd.DataFrame({
+        "age": rng.normal(60, 12, 400),
+        "bmi": rng.normal(27, 4, 400),
+        "glucose": rng.normal(110, 25, 400),
+    })
+    risk = 0.05 * (df["age"] - 60) + 0.04 * (df["glucose"] - 110)
+    df["label"] = (risk + rng.normal(0, 1, 400) > 0).astype(int)
+    df.to_csv(f"site_{site}.csv", index=False)
 ```
 
-### 2. Client (run on each participating site)
-
-```python
-from MEDfl.rw.client import FlowerClient, DPConfig
-
-client = FlowerClient(
-    server_address="SERVER_IP:8080",
-    data_path="data/site_data.csv",
-    dp_config=DPConfig(                # optional — omit to disable differential privacy
-        noise_multiplier=1.0,
-        max_grad_norm=1.0,
-        batch_size=32,
-    ),
-)
-client.start()
-```
-
-### Per-client data splits
-
-By default every client uses the global `val_fraction` / `test_fraction`. With `split_mode="per_client"`, each client (identified by its hostname, or by the `MEDFL_AGENT_ID` environment variable when set) can have its own fractions or a fixed list of test IDs:
-
-```python
-strategy = Strategy(
-    ...,
-    split_mode="per_client",
-    id_col="patient_id",
-    client_fractions={
-        "hospital-a": {"val_fraction": 0.15, "test_fraction": 0.20},
-        "hospital-b": {"test_ids": "1042,1043,1077"},
-    },
-)
-```
-
-> 💡 **Networking tip:** for deployments across institutions, a mesh VPN such as [Tailscale](https://tailscale.com) is a simple way to put the server and clients on the same secure private network. TLS certificates can also be passed to `FederatedServer(certificates=...)`.
-
----
-
-## Federated XGBoost
-
-MEDfl supports **bagging-based federated XGBoost** (`FedXgbBagging`): each client boosts locally from the current global model, and the server combines the resulting trees.
-
-**Server**
+**2. Start the server.** Save as `server.py` and run `python server.py`:
 
 ```python
 from MEDfl.rw.server import FederatedServer
 from MEDfl.rw.xgboost import XGBoostStrategy
 
 strategy = XGBoostStrategy(
-    task="binary",                     # "binary", "multiclass" or "regression"
-    xgb_params={"max_depth": 6, "eta": 0.1, "tree_method": "hist"},
-    local_num_boost_round=10,
-    features="age,bmi,glucose,blood_pressure",
+    task="binary",
+    features="age,bmi,glucose",
     target="label",
-    min_fit_clients=2,
-    min_available_clients=2,
-    savingPath="./checkpoints",        # models saved as .ubj
+    local_num_boost_round=5,
+    savingPath="./checkpoints",
 )
 
-FederatedServer(host="0.0.0.0", port=8080, num_rounds=10, strategy=strategy).start()
+server = FederatedServer(host="0.0.0.0", port=8080, num_rounds=3, strategy=strategy)
+server.start()
 ```
 
-**Client**
+**3. Start the clients.** Save as `client.py`, then run `python client.py site_1.csv` and `python client.py site_2.csv` in two other terminals:
 
 ```python
+import sys
+
 from MEDfl.rw.xgboost import XGBoostFlowerClient
 
-XGBoostFlowerClient(
-    server_address="SERVER_IP:8080",
-    data_path="data/site_data.csv",
+XGBoostFlowerClient(server_address="127.0.0.1:8080", data_path=sys.argv[1]).start()
+```
+
+Training starts when both clients are connected. The server prints the metrics of each round and saves the global model in `checkpoints/`.
+
+To run across real computers, replace `127.0.0.1` with the address of the server and give each client the path of its own CSV file.
+
+> [!IMPORTANT]
+> The connection is not encrypted by default. Before using real data, read [Securing the connection](https://medfl.readthedocs.io/en/latest/user_guide/realworld.html#securing-the-connection) and [Networking across institutions](https://medfl.readthedocs.io/en/latest/user_guide/networking.html).
+
+## <a id="going-further"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/sliders-horizontal.svg" width="28" height="28" alt="" align="absmiddle"> Going further
+
+<details>
+<summary><b>Train a neural network, with optional differential privacy</b></summary>
+
+Real-world neural networks support binary classification. On the server, use `Strategy` instead of `XGBoostStrategy`:
+
+```python
+from MEDfl.rw.server import FederatedServer
+from MEDfl.rw.strategy import Strategy
+
+strategy = Strategy(
+    name="FedAvg",              # name of a Flower strategy
+    features="age,bmi,glucose",
+    target="label",
+    local_epochs=3,
+    optimizer_name="Adam",      # SGD, Adam or RMSprop
+    learning_rate=0.001,
+    model_architecture={"hidden_dims": [64, 32], "batchnorm": False},
+    savingPath=".",             # must be an existing folder
+)
+
+FederatedServer(host="0.0.0.0", port=8080, num_rounds=5, strategy=strategy).start()
+```
+
+On each client, use `FlowerClient`. Leave out `dp_config` to train without differential privacy. With it, keep `"batchnorm": False` on the server: Opacus does not support batch normalization, which the default network uses.
+
+```python
+import sys
+
+from MEDfl.rw.client import DPConfig, FlowerClient
+
+FlowerClient(
+    server_address="127.0.0.1:8080",
+    data_path=sys.argv[1],
+    dp_config=DPConfig(noise_multiplier=1.0, max_grad_norm=1.0, batch_size=32),
 ).start()
 ```
 
-Sensible defaults (objective, evaluation metric, `hist` tree method) are chosen per task; any value in `xgb_params` overrides them. For multiclass, set `num_classes`.
+See [Differential privacy](https://medfl.readthedocs.io/en/latest/user_guide/differential_privacy.html).
 
-In simulation mode, the equivalent components are `XGBoostSimulationStrategy`, `XGBoostSimulationServer` and `XGBoostSimulationClient` in `MEDfl.LearningManager.xgboost`.
+</details>
 
----
+<details>
+<summary><b>Explain the final model with federated SHAP</b></summary>
 
-## Federated Explainability (SHAP)
-
-After the final round, MEDfl can compute **global feature importance without sharing raw SHAP values**. Each client explains the final global model on its own data and returns only aggregate statistics (sums, squared sums, sign counts); the server combines them into federated mean |SHAP|, mean signed SHAP and dispersion per feature.
+Each client computes SHAP values on its own data and returns only summary statistics. The server combines them into a global feature importance.
 
 ```python
 from MEDfl.LearningManager.shap import SHAPConfig
 
-shap_config = SHAPConfig(
-    enabled=True,
-    explainer="gradient",          # "gradient" or "deep" for neural networks, "tree" for XGBoost
-    data_split="validation",       # "train", "validation" or "test"
-    background_size=100,
-    explanation_size=500,
-    minimum_samples=10,            # clients with fewer samples are skipped
-    model_output="raw",            # XGBoost only: "raw" (log-odds) or "probability"
+server = FederatedServer(
+    host="0.0.0.0",
+    port=8080,
+    num_rounds=3,
+    strategy=strategy,
+    shap_config=SHAPConfig(enabled=True, explainer="tree"),  # "gradient" or "deep" for neural networks
 )
-
-server = FederatedServer(..., strategy=strategy, shap_config=shap_config)
 server.start()
-
-print(server.federated_shap_result)   # aggregated global importance
-print(server.local_shap_results)      # optional per-client summaries
+print(server.federated_shap_result)
 ```
 
-| Backend | Supported explainers | Supported tasks |
-| --- | --- | --- |
-| PyTorch | `gradient`, `deep` | binary classification and other single-output models |
-| XGBoost | `tree` | binary classification, regression |
+See [Federated explainability](https://medfl.readthedocs.io/en/latest/user_guide/shap.html).
 
-The same `SHAPConfig` can be passed to the simulation-mode `FlowerServer` and `XGBoostSimulationServer`.
+</details>
 
----
+<details>
+<summary><b>Test the final model on holdout data and optimize the threshold</b></summary>
 
-## Federated Holdout Testing & Threshold Optimization
-
-Clinical models need an **unbiased final evaluation** on data never used for training. With a federated holdout test, each client keeps a private holdout CSV; after the last round the final global model is evaluated on it, and clients return only:
-
-- the confusion matrix at the decision threshold,
-- their local metrics, and
-- two histograms of predicted probabilities (positives / negatives).
-
-The server sums confusion matrices to obtain **exact pooled** sensitivity, specificity, PPV, NPV, F1 and accuracy, and sums histograms to rebuild a **pooled ROC curve and AUC** (exact up to the histogram bin width).
+Each client can keep a holdout CSV file that is never used for training. After the last round, the server combines the clients' confusion matrices and score histograms into pooled metrics and a pooled ROC curve. This works for binary classification.
 
 ```python
 from MEDfl.rw.holdout import HoldoutConfig
 
-holdout_config = HoldoutConfig(
-    enabled=True,
-    threshold=0.5,                 # used when threshold_source="manual"
-    num_bins=100,                  # ROC resolution
-    minimum_samples=10,
-    threshold_source="optimized",  # "manual" or "optimized"
-    threshold_criterion="youden",  # "youden" or "target_sensitivity"
-    target_sensitivity=0.9,        # used with "target_sensitivity"
+server = FederatedServer(
+    host="0.0.0.0",
+    port=8080,
+    num_rounds=3,
+    strategy=strategy,
+    holdout_config=HoldoutConfig(
+        enabled=True,
+        threshold_source="optimized",   # or "manual"
+        threshold_criterion="youden",   # or "target_sensitivity"
+    ),
 )
-
-server = FederatedServer(..., strategy=strategy, holdout_config=holdout_config)
 server.start()
 print(server.federated_holdout_result)
 ```
 
-On each client, point to the holdout file:
+On each client, add `holdout_path="site_holdout.csv"`. The optimized threshold is chosen on the learning data, never on the holdout data.
 
-```python
-FlowerClient(server_address="SERVER_IP:8080",
-             data_path="data/site_data.csv",
-             holdout_path="data/site_holdout.csv").start()
+See [Federated holdout testing](https://medfl.readthedocs.io/en/latest/user_guide/holdout.html).
+
+</details>
+
+<details>
+<summary><b>Run a simulation on one computer</b></summary>
+
+Simulation mode uses `MEDfl.NetManager` (networks, nodes, datasets) and `MEDfl.LearningManager` (models, strategies, server, pipelines, hyperparameter optimization). The [simulation tutorial](https://medfl.readthedocs.io/en/latest/simulation/tutorial.html) goes through a complete experiment, from the creation of the database to the results.
+
+</details>
+
+## <a id="documentation"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/book-open.svg" width="28" height="28" alt="" align="absmiddle"> Documentation
+
+- **Start here**: [core concepts](https://medfl.readthedocs.io/en/latest/getting_started/concepts.html) and [quickstart](https://medfl.readthedocs.io/en/latest/getting_started/quickstart.html)
+- **Real-world mode**: [deployment](https://medfl.readthedocs.io/en/latest/user_guide/realworld.html), [data splits](https://medfl.readthedocs.io/en/latest/user_guide/data_splits.html) and [networking](https://medfl.readthedocs.io/en/latest/user_guide/networking.html)
+- **Simulation mode**: [overview](https://medfl.readthedocs.io/en/latest/simulation/index.html) and [tutorial](https://medfl.readthedocs.io/en/latest/simulation/tutorial.html)
+- **Features**: [XGBoost](https://medfl.readthedocs.io/en/latest/user_guide/xgboost.html), [differential privacy](https://medfl.readthedocs.io/en/latest/user_guide/differential_privacy.html), [SHAP](https://medfl.readthedocs.io/en/latest/user_guide/shap.html) and [holdout testing](https://medfl.readthedocs.io/en/latest/user_guide/holdout.html)
+- **Reference**: [API](https://medfl.readthedocs.io/en/latest/api/index.html) and [changelog](https://medfl.readthedocs.io/en/latest/changelog.html)
+- **MEDfl app**: [app documentation](https://medomicslab.gitbook.io/medfl-app-docs)
+
+## <a id="getting-help"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/life-buoy.svg" width="28" height="28" alt="" align="absmiddle"> Getting help
+
+- **Bugs and feature requests**: open an issue on [GitHub Issues](https://github.com/MEDomicsLab/MEDfl/issues).
+- **Questions and discussion**: join the [MEDomics Discord](https://discord.gg/ZbaGj8E6mP).
+
+## <a id="contributing"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/handshake.svg" width="28" height="28" alt="" align="absmiddle"> Contributing
+
+Contributions are welcome: bug reports, features, documentation and tutorials. See the [contributing guide](https://medfl.readthedocs.io/en/latest/contributing.html) for the development setup and the pull request workflow.
+
+## <a id="citation"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/quote.svg" width="28" height="28" alt="" align="absmiddle"> Citation
+
+If you use MEDfl in your research, please cite it using:
+
+<!-- TODO: replace with the MEDfl reference (paper, DOI) when it is available -->
+
+```bibtex
+@misc{sahbi2026medfl,
+  title  = {{MEDfl}: Federated Learning for Medicine},
+  author = {Sahbi, Ouael and others},
+  year   = {2026},
+  url    = {https://github.com/MEDomicsLab/MEDfl}
+}
 ```
 
-**Optimized threshold.** With `threshold_source="optimized"`, clients also send score histograms of their whole learning set (train + validation + test). The server selects the threshold on these pooled histograms (Youden's J, or the highest threshold that still reaches a target sensitivity), then reports holdout metrics at that threshold. The holdout data is **never** used to choose the threshold, so holdout results remain an unbiased estimate.
+## <a id="authors"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/network.svg" width="28" height="28" alt="" align="absmiddle"> Authors
 
-Holdout testing works for both the PyTorch and the XGBoost real-world backends (binary classification).
-
----
-
-## Simulation Mode
-
-Simulation mode is designed for research and benchmarking. Networks, hospital nodes, datasets, FL setups, pipelines and results are persisted in a database, making experiments reproducible and comparable.
-
-```python
-import torch.nn as nn
-import torch.optim as optim
-
-from MEDfl.LearningManager.utils import set_db_config
-from MEDfl.NetManager.database_connector import DatabaseManager
-from MEDfl.NetManager.network import Network
-from MEDfl.NetManager.node import Node
-from MEDfl.NetManager.flsetup import FLsetup
-from MEDfl.LearningManager.dynamicModal import DynamicModel
-from MEDfl.LearningManager.model import Model
-from MEDfl.LearningManager.strategy import Strategy
-from MEDfl.LearningManager.server import FlowerServer
-from MEDfl.LearningManager.flpipeline import FLpipeline
-
-# 1. Database
-set_db_config("./medfl_database.db")
-db = DatabaseManager()
-db.connect()
-db.create_MEDfl_db(path_to_csv="data/master_dataset.csv")
-
-# 2. Network, setup and nodes
-net = Network("Net1")
-net.create_network()
-net.create_master_dataset("data/master_dataset.csv")
-
-fl_setup = FLsetup(name="setup_1", description="Diabetes study", network=net)
-fl_setup.create()
-
-for name, path, train in [("hospital_1", "data/h1.csv", 1),
-                          ("hospital_2", "data/h2.csv", 1),
-                          ("hospital_3", "data/h3.csv", 0)]:   # train=0 → test-only node
-    node = Node(name=name, train=train)
-    net.add_node(node)
-    node.upload_dataset(name, path)
-
-fl_dataset = fl_setup.create_federated_dataset(output="diabetes", fit_encode=[], to_drop=["diabetes"])
-
-# 3. Model and strategy
-torch_model = DynamicModel().create_model(
-    model_type="Binary Classifier",
-    params_dict={"input_dim": 8, "output_dim": 1, "hidden_dims": [16, 32]},
-)
-global_model = Model(torch_model, optim.SGD(torch_model.parameters(), lr=1e-3), nn.BCELoss())
-
-strategy = Strategy("FedAdam", min_fit_clients=2, min_evaluate_clients=2, min_available_clients=2,
-                    initial_parameters=global_model.get_parameters())
-strategy.create_strategy()
-
-# 4. Train and evaluate
-server = FlowerServer(global_model, strategy=strategy, num_rounds=10,
-                      num_clients=len(fl_dataset.trainloaders), fed_dataset=fl_dataset,
-                      diff_privacy=False)
-pipeline = FLpipeline(name="pipeline_1", description="First FL pipeline", server=server)
-history = pipeline.server.run()
-
-results = pipeline.auto_test()   # per-node metrics, stored in the database
-```
-
-Results can be visualized with `MEDfl.LearningManager.plot.AccuracyLossPlotter`, and hyperparameters tuned with `MEDfl.LearningManager.params_optimiser.ParamsOptimiser` (grid search or Optuna).
-
-Step-by-step notebooks are available in [notebooks/tutorial/](notebooks/tutorial/) (database, NetManager, transfer learning, LearningManager, results, model choice, hyperparameter optimization).
-
----
-
-## Package Structure
-
-```
-MEDfl/
-├── NetManager/            # Simulation: networks, nodes, datasets, FL setups, DB access
-├── LearningManager/       # Simulation: models, strategies, server/client, pipelines, plots, HPO
-│   ├── xgboost/           #   federated XGBoost (simulation)
-│   └── shap/              #   SHAP config, local explainers, federated aggregation
-├── rw/                    # Real-world deployment
-│   ├── server.py          #   FederatedServer
-│   ├── client.py          #   FlowerClient + DPConfig (PyTorch)
-│   ├── strategy.py        #   Strategy wrapper (config push, logging, checkpointing)
-│   ├── model.py           #   Configurable MLP (Net)
-│   ├── holdout.py         #   Federated holdout test & threshold optimization
-│   └── xgboost/           #   XGBoostStrategy, XGBoostFlowerClient, XGBoostConfig
-└── scripts/               # Database creation utilities
-```
-
----
-
-## Documentation
-
-Full documentation, including API reference and complete simulation and real-world tutorials, is built with **Sphinx** from [docs/](docs/). To build and browse it locally:
-
-```bash
-cd docs
-make clean && make html
-python -m http.server --directory _build/html
-```
-
----
-
-## Testing
-
-```bash
-pip install pytest
-pytest tests/
-```
-
----
-
-## Contributing
-
-Contributions of all kinds are welcome — bug reports, new features, documentation and tutorials.
-
-1. Fork the repository and create a feature branch from `main`.
-2. Add tests for your changes and make sure `pytest` passes.
-3. Format your code with `black` and check it with `flake8`.
-4. Open a Pull Request describing the motivation and the changes.
-
-Please use [GitHub Issues](https://github.com/MEDomics-UdeS/MEDfl/issues) to report bugs or request features.
-
----
-
-## Acknowledgment
-
-MEDfl is part of the **MEDomicsLab** initiative at the **Université de Sherbrooke**. It was developed to enable **secure, privacy-preserving and reproducible** machine learning across distributed medical datasets.
-
----
-
-## Authors
-
-- [Ouael Nedjem Eddine Sahbi](https://github.com/ouaelesi) — Master's Research Student, Université de Sherbrooke
-- [Haithem Lamri](https://github.com/HaithemLamri) — Research Intern
+- [Ouael Nedjem Eddine Sahbi](https://github.com/ouaelesi), Université de Sherbrooke
+- [Haithem Lamri](https://github.com/HaithemLamri)
 - [MEDomics-UdeS](https://www.medomics-udes.org/en/)
 
----
+MEDfl is part of the MEDomicsLab initiative at the Université de Sherbrooke.
 
-## License
+## <a id="license"></a><img src="https://raw.githubusercontent.com/MEDomicsLab/MEDfl/main/.github/assets/readme/scale.svg" width="28" height="28" alt="" align="absmiddle"> License
 
-MEDfl is distributed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE) for details.
-
-<div align="center">
-
-⭐ If MEDfl is useful to your work, please consider starring the repository to support its development.
-
-</div>
+MEDfl is released under the [GNU General Public License v3.0](https://github.com/MEDomicsLab/MEDfl/blob/main/LICENSE).

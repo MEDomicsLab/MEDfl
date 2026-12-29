@@ -145,3 +145,93 @@ class Net(nn.Module):
             return (probs >= 0.5).long()
         elif self.task == "regression":
             return probs
+
+
+# ---------------------------------------------------------------------------
+# Transfer learning from a MEDfl simulation model (.medflmodel)
+#
+# The server sends both settings to the clients as JSON strings (Flower configs only carry scalars):
+#   model_architecture_json: {"hidden_dims": [64, 64], "batchnorm": false, "activation": "relu", "dropout": 0.0}
+#   preprocessing_json:      {"features": [...], "fill_values": [...], "mean": [...], "scale": [...]}
+# Without them, the clients build the default Net and use their data as is (previous behavior).
+# ---------------------------------------------------------------------------
+
+# keys a client reports in get_properties when it supports the two settings above
+TRANSFER_CAPABILITIES = "model_architecture,preprocessing"
+
+
+def build_net(input_dim, architecture=None):
+    """Net with the given architecture ({hidden_dims, batchnorm, activation, dropout}), or the default Net."""
+    if not architecture:
+        return Net(input_dim)
+    return Net(
+        input_dim,
+        hidden_dims=[int(h) for h in architecture.get("hidden_dims", [64, 32])],
+        activation=architecture.get("activation", "relu"),
+        batchnorm=bool(architecture.get("batchnorm", True)),
+        dropout=float(architecture.get("dropout", 0.0) or 0.0),
+    )
+
+
+def parse_json_setting(config, key):
+    """A JSON setting sent by the server (None when absent or empty)."""
+    import json
+
+    raw = (config or {}).get(key)
+    if raw is None or raw == "" or raw == "null":
+        return None
+    value = json.loads(raw) if isinstance(raw, str) else raw
+    return value or None
+
+
+class FeaturePreprocessor:
+    """
+    The preprocessing of a MEDfl simulation model, applied to a client's feature columns:
+      1. missing values are filled with the column means of the data being prepared (as the simulation does),
+         and with the training means for a column that is entirely missing;
+      2. the features are standardized with the training mean and scale of the simulation.
+    """
+
+    def __init__(self, spec):
+        import numpy as np
+
+        self.features = list(spec["features"])
+        n = len(self.features)
+        self.fill_values = np.asarray(spec.get("fill_values") or spec["mean"], dtype=np.float64)
+        self.mean = np.asarray(spec["mean"], dtype=np.float64)
+        scale = np.asarray(spec["scale"], dtype=np.float64)
+        # StandardScaler leaves constant columns unscaled (scale 1)
+        self.scale = np.where(scale == 0, 1.0, scale)
+        if not (len(self.fill_values) == len(self.mean) == len(self.scale) == n):
+            raise ValueError(
+                f"The preprocessing does not match the features: {n} features, {len(self.mean)} means, "
+                f"{len(self.scale)} scales, {len(self.fill_values)} fill values")
+
+    def transform_frame(self, df):
+        """Feature array of a DataFrame holding the feature columns (in any order)."""
+        import pandas as pd
+
+        missing = [f for f in self.features if f not in df.columns]
+        if missing:
+            raise ValueError(f"Feature(s) of the pretrained model not found in the data: {missing}")
+        values = df[self.features].apply(pd.to_numeric, errors="raise").to_numpy(dtype="float64")
+        return self.transform_array(values)
+
+    def transform_array(self, values):
+        """Feature array (columns in the order of self.features) -> filled and standardized float32 array."""
+        import numpy as np
+
+        X = np.array(values, dtype=np.float64, copy=True)
+        if X.ndim != 2 or X.shape[1] != len(self.features):
+            raise ValueError(f"Expected {len(self.features)} feature columns, got an array of shape {X.shape}")
+        if X.shape[0] and np.isnan(X).any():
+            import warnings
+
+            with warnings.catch_warnings():
+                # an entirely missing column has no mean: it gets the training mean below
+                warnings.simplefilter("ignore", category=RuntimeWarning)
+                column_means = np.nanmean(X, axis=0)
+            fill = np.where(np.isnan(column_means), self.fill_values, column_means)
+            rows, cols = np.where(np.isnan(X))
+            X[rows, cols] = fill[cols]
+        return ((X - self.mean) / self.scale).astype(np.float32)
